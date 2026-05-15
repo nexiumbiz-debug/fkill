@@ -13,6 +13,7 @@ const ALIVE_CHECK_MIN_INTERVAL = 5;
 const ALIVE_CHECK_MAX_INTERVAL = 1280;
 
 const TASKKILL_EXIT_CODE_FOR_PROCESS_FILTERING_SIGTERM = 255;
+const TASKKILL_EXIT_CODE_FOR_PROCESS_NOT_FOUND = 128;
 const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC';
 
 const delay = ms => new Promise(resolve => {
@@ -184,6 +185,21 @@ const parseInput = async input => {
 	return input;
 };
 
+const canSkipWindowsPidExistenceCheck = input => process.platform === 'win32' && typeof input === 'number';
+
+const getProcessExistsMap = async parsedInputs => {
+	const inputsToCheck = parsedInputs.filter(input => !canSkipWindowsPidExistenceCheck(input));
+	const exists = inputsToCheck.length === 0 ? new Map() : await processExistsMultiple(inputsToCheck);
+
+	for (const input of parsedInputs) {
+		if (canSkipWindowsPidExistenceCheck(input)) {
+			exists.set(input, true);
+		}
+	}
+
+	return exists;
+};
+
 const getCurrentProcessParentsPID = processes => {
 	const processMap = new Map(processes.map(ps => [ps.pid, ps.ppid]));
 	const pids = [];
@@ -262,7 +278,7 @@ export default async function fkill(inputs, options = {}) {
 		}
 	})));
 
-	const exists = await processExistsMultiple([...parsedInputsMap.values()]);
+	const exists = await getProcessExistsMap([...parsedInputsMap.values()]);
 
 	const errors = [];
 
@@ -272,6 +288,11 @@ export default async function fkill(inputs, options = {}) {
 		try {
 			await killWithLimits(input, options);
 		} catch (error) {
+			if (canSkipWindowsPidExistenceCheck(parsedInput) && error.exitCode === TASKKILL_EXIT_CODE_FOR_PROCESS_NOT_FOUND) {
+				errors.push(`Killing process ${input} failed: Process doesn't exist`);
+				return;
+			}
+
 			if (!exists.get(parsedInput)) {
 				errors.push(`Killing process ${input} failed: Process doesn't exist`);
 				return;
