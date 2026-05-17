@@ -228,6 +228,11 @@ const waitForProcessExit = async (parsedInputsMap, timeout, silent) => {
 	}
 };
 
+const processExists = async input => {
+	const exists = await processExistsMultiple([input]);
+	return exists.get(input) === true;
+};
+
 const killWithLimits = async (input, options) => {
 	input = await parseInput(input);
 
@@ -262,8 +267,6 @@ export default async function fkill(inputs, options = {}) {
 		}
 	})));
 
-	const exists = await processExistsMultiple([...parsedInputsMap.values()]);
-
 	const errors = [];
 
 	const handleKill = async input => {
@@ -272,7 +275,7 @@ export default async function fkill(inputs, options = {}) {
 		try {
 			await killWithLimits(input, options);
 		} catch (error) {
-			if (!exists.get(parsedInput)) {
+			if (!await processExists(parsedInput)) {
 				errors.push(`Killing process ${input} failed: Process doesn't exist`);
 				return;
 			}
